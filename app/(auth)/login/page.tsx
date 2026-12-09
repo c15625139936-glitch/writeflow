@@ -1,7 +1,10 @@
 'use client';
 
+// 页面依赖 URL 上的 ?next= 参数，必须动态渲染，跳过静态预渲染
+export const dynamic = 'force-dynamic';
+
 import { useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import type { Route } from 'next';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -12,8 +15,6 @@ import { createClient } from '@/libs/supabase/client';
 
 export default function LoginPage() {
   const router = useRouter();
-  const sp = useSearchParams();
-  const redirectTo = sp.get('next') ?? '/dashboard';
 
   const [email, setEmail] = useState('demo@writeflow.ai');
   const [password, setPassword] = useState('demo1234');
@@ -37,7 +38,8 @@ export default function LoginPage() {
       return;
     }
 
-    router.push(redirectTo as Route);
+    const next = new URLSearchParams(window.location.search).get('next');
+    router.push((next ?? '/dashboard') as Route);
     router.refresh();
   }
 

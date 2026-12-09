@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -13,7 +13,7 @@ import { track } from '@/libs/events/client';
 
 export const dynamic = 'force-dynamic';
 
-export default function CheckoutMockPage() {
+function CheckoutInner() {
   const router = useRouter();
   const sp = useSearchParams();
   const [loading, setLoading] = useState(false);
@@ -25,12 +25,12 @@ export default function CheckoutMockPage() {
   const order = sp.get('order') ?? '';
 
   const cfg = PLANS[plan];
+  const amount = interval === 'monthly' ? cfg.priceMonthly : cfg.priceYearly;
 
   // 漏斗第 3 格
   useEffect(() => {
     track('checkout_start', { plan, interval });
   }, [plan, interval]);
-  const amount = interval === 'monthly' ? cfg.priceMonthly : cfg.priceYearly;
 
   async function handlePay() {
     setLoading(true);
@@ -114,7 +114,9 @@ export default function CheckoutMockPage() {
                     <Input id="cvc" defaultValue="123" />
                   </div>
                 </div>
-                <p className="text-xs text-muted-foreground">以上为演示数据，不做任何校验也不会真实扣款。</p>
+                <p className="text-xs text-muted-foreground">
+                  以上为演示数据，不做任何校验也不会真实扣款。
+                </p>
               </div>
             )}
 
@@ -142,5 +144,17 @@ export default function CheckoutMockPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+export default function CheckoutMockPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="container py-16 text-sm text-muted-foreground">加载中…</div>
+      }
+    >
+      <CheckoutInner />
+    </Suspense>
   );
 }
