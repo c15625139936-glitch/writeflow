@@ -7,26 +7,44 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { createClient } from '@/libs/supabase/client';
 
 export default function LoginPage() {
   const router = useRouter();
   const sp = useSearchParams();
-  const redirectTo = sp.get('redirectTo') ?? '/dashboard';
+  const redirectTo = sp.get('next') ?? '/dashboard';
+
   const [email, setEmail] = useState('demo@writeflow.ai');
   const [password, setPassword] = useState('demo1234');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  function onSubmit(e: React.FormEvent) {
+  async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    // Demo 登录：不校验，直接跳。真实接入时调 Supabase auth.signInWithPassword
-    console.log('[login demo]', { email });
+    setLoading(true);
+    setError(null);
+
+    const supabase = createClient();
+    const { error: signInError } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (signInError) {
+      setError(signInError.message);
+      setLoading(false);
+      return;
+    }
+
     router.push(redirectTo);
+    router.refresh();
   }
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>登录 WriteFlow</CardTitle>
-        <CardDescription>Demo 模式下直接点击登录即可</CardDescription>
+        <CardDescription>Demo 账号已预填，直接点登录即可</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="space-y-4">
@@ -38,7 +56,13 @@ export default function LoginPage() {
             <Label htmlFor="password">密码</Label>
             <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </div>
-          <Button type="submit" className="w-full">登录</Button>
+
+          {error && <p className="text-sm text-red-600">{error}</p>}
+
+          <Button type="submit" className="w-full" disabled={loading}>
+            {loading ? '登录中…' : '登录'}
+          </Button>
+
           <p className="text-center text-sm text-muted-foreground">
             还没有账号？<Link href="/signup" className="text-primary hover:underline">注册</Link>
           </p>
