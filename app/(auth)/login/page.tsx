@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import type { Route } from 'next';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,7 +37,7 @@ export default function LoginPage() {
       return;
     }
 
-    router.push(redirectTo);
+    router.push(redirectTo as Route);
     router.refresh();
   }
 

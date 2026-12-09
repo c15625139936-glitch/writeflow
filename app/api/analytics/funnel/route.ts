@@ -7,7 +7,7 @@
  */
 
 import { NextResponse } from 'next/server';
-import { readAllEvents, type TrackEvent } from '@/app/api/events/route';
+import { readAllEvents, type TrackEvent } from '@/libs/events/store';
 
 export const runtime = 'nodejs';
 

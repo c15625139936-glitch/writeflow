@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import type { Route } from 'next';
 import { PenLine, History, Settings, BarChart3, LayoutDashboard } from 'lucide-react';
 import { cn } from '@/libs/utils';
 
-const items = [
+const items: { href: Route; label: string; icon: typeof LayoutDashboard }[] = [
   { href: '/dashboard', label: '写作台', icon: PenLine },
   { href: '/history', label: '历史', icon: History },
   { href: '/analytics', label: '漏斗分析', icon: BarChart3 },

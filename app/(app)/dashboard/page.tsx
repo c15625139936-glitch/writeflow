@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
@@ -19,10 +20,13 @@ export default function DashboardPage() {
   const [prompt, setPrompt] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [output, setOutput] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
 
   async function onGenerate() {
     setStreaming(true);
     setOutput('');
+    setError(null);
     try {
       const res = await fetch('/api/ai/generate', {
         method: 'POST',
@@ -36,6 +40,19 @@ export default function DashboardPage() {
         }),
       });
 
+      // 非 200 时服务端返回的是 JSON，不是 SSE
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.error === 'quota_exhausted') {
+          setError('今日配额已用完（' + data.used + '/' + data.limit + '），升级后继续。');
+        } else if (data?.error === 'unauthorized') {
+          setError('登录状态失效，请重新登录。');
+        } else {
+          setError(data?.error ?? '请求失败（' + res.status + '）');
+        }
+        return;
+      }
+
       const reader = res.body?.getReader();
       const decoder = new TextDecoder();
       if (!reader) return;
@@ -45,7 +62,6 @@ export default function DashboardPage() {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        // SSE 按 \n\n 切分
         const parts = buffer.split('\n\n');
         buffer = parts.pop() ?? '';
         for (const part of parts) {
@@ -54,13 +70,23 @@ export default function DashboardPage() {
           const payload = line.slice(5).trim();
           if (payload === '[DONE]') continue;
           try {
-            const { text } = JSON.parse(payload);
-            setOutput((prev) => prev + text);
-          } catch { /* ignore */ }
+            const data = JSON.parse(payload);
+            if (typeof data.text === 'string') {
+              setOutput((prev) => prev + data.text);
+            } else if (data.error) {
+              setError(data.error);
+            }
+          } catch {
+            /* ignore */
+          }
         }
       }
+    } catch (e) {
+      setError((e as Error).message);
     } finally {
       setStreaming(false);
+      // 让服务端布局重新渲染，Topbar 才能读到扣减后的配额
+      router.refresh();
     }
   }
 
@@ -110,6 +136,12 @@ export default function DashboardPage() {
             <Sparkles className="h-4 w-4" />
             {streaming ? '生成中…' : '开始生成'}
           </Button>
+
+          {error && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              {error}
+            </p>
+          )}
         </CardContent>
       </Card>
 

@@ -1,24 +1,13 @@
 /**
  * POST /api/events
  *
- * 前端埋点上报接口。轻量，直接写内存（Demo），生产接入时替换为写入埋点表。
- * 按 session_id 去重，为漏斗分析 /api/analytics/funnel 提供数据源。
+ * 前端埋点上报接口。存储实现见 libs/events/store.ts。
  */
 
 import { NextResponse, type NextRequest } from 'next/server';
+import { addEvents, type TrackEvent } from '@/libs/events/store';
 
 export const runtime = 'nodejs';
-
-export interface TrackEvent {
-  sessionId: string;
-  event: 'landing_view' | 'pricing_view' | 'checkout_click' | 'note_generate' | 'signup_submit';
-  userId?: string;
-  metadata?: Record<string, unknown>;
-  occurredAt?: string;
-}
-
-// Demo 级：进程内存储。生产接入：写入 Supabase / Postgres events 表。
-const eventStore: TrackEvent[] = [];
 
 export async function POST(request: NextRequest) {
   let body: TrackEvent | TrackEvent[];
@@ -29,18 +18,7 @@ export async function POST(request: NextRequest) {
   }
 
   const events = Array.isArray(body) ? body : [body];
-  for (const ev of events) {
-    if (!ev.sessionId || !ev.event) continue;
-    eventStore.push({
-      ...ev,
-      occurredAt: ev.occurredAt ?? new Date().toISOString(),
-    });
-  }
+  const accepted = addEvents(events);
 
-  return NextResponse.json({ ok: true, accepted: events.length });
-}
-
-/** 供 /api/analytics/funnel 读取 */
-export function readAllEvents(): TrackEvent[] {
-  return [...eventStore];
+  return NextResponse.json({ ok: true, accepted });
 }
