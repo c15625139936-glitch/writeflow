@@ -1,27 +1,55 @@
 /**
  * POST /api/payment/webhook
  *
- * 支付回调入口。显式 Node.js Runtime。
- * Demo 阶段由 MockProvider 处理（无签名校验），真实接入时替换为 Stripe/微信验签。
+ * Mock 支付回调。真实渠道会带签名校验（Stripe-Signature 等），
+ * 这里退化为"必须是已登录用户 + 合法 plan"。
+ *
+ * 幂等性：把 plan 写成某个值本身是幂等操作，重复投递不会产生副作用。
+ * 这一点跟真实 webhook 的要求一致（第三方会重投）。
  */
 
 import { NextResponse, type NextRequest } from 'next/server';
-import { mockPaymentProvider } from '@/libs/payment/mock';
+import { createClient } from '@/libs/supabase/server';
+import { createAdminClient } from '@/libs/supabase/admin';
+import { PLANS, type PlanId } from '@/libs/payment/types';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: NextRequest) {
-  const rawBody = await request.json();
-  const headers = Object.fromEntries(request.headers.entries());
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  const event = await mockPaymentProvider.handleWebhook(rawBody, headers);
-  if (!event) {
-    return NextResponse.json({ ok: false, error: 'unrecognized event' }, { status: 400 });
+  if (!user) {
+    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
-  // ── 此处处理支付成功后的业务副作用 ─────────────────────────────
-  // Demo 阶段只打印日志；生产接入：激活用户订阅计划、通知前端刷新配额
-  console.log('[payment webhook]', event);
+  let body: { order?: string; plan?: string; interval?: string; action?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'invalid json' }, { status: 400 });
+  }
 
-  return NextResponse.json({ ok: true, event });
+  const plan = body.plan as PlanId;
+  if (!plan || !PLANS[plan] || plan === 'free') {
+    return NextResponse.json({ error: 'invalid plan' }, { status: 400 });
+  }
+
+  // 提权写入：profiles 对普通用户角色不可写
+  const admin = createAdminClient();
+  const { error } = await admin.from('profiles').update({ plan }).eq('id', user.id);
+
+  if (error) {
+    console.error('[payment/webhook]', error.message);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json({
+    ok: true,
+    plan,
+    order: body.order ?? null,
+    paidAt: new Date().toISOString(),
+  });
 }

@@ -1,43 +1,50 @@
-/**
- * 埋点事件的共享存储层。
- *
- * Demo 级：进程内内存，dev 热更新或重启会清空。
- * Day 4 接入真实存储时，只改这个文件的实现（换成 Supabase events 表读写），
- * 两个调用方（/api/events 与 /api/analytics/funnel）都不需要动。
- */
+import { createAdminClient } from '@/libs/supabase/admin';
+import type { TrackEvent } from './types';
 
-export type TrackEventName =
-  | 'landing_view'
-  | 'pricing_view'
-  | 'checkout_click'
-  | 'note_generate'
-  | 'signup_submit';
+/** 批量写入 events 表，返回写入条数 */
+export async function addEvents(events: TrackEvent[]): Promise<number> {
+  const rows = events
+    .filter((e) => e.sessionId && e.event)
+    .map((e) => ({
+      name: e.event,
+      session_id: e.sessionId,
+      user_id: e.userId ?? null,
+      props: e.metadata ?? {},
+      created_at: e.occurredAt ?? new Date().toISOString(),
+    }));
 
-export interface TrackEvent {
-  sessionId: string;
-  event: TrackEventName;
-  userId?: string;
-  metadata?: Record<string, unknown>;
-  occurredAt?: string;
-}
+  if (rows.length === 0) return 0;
 
-const eventStore: TrackEvent[] = [];
+  const admin = createAdminClient();
+  const { error } = await admin.from('events').insert(rows);
 
-/** 追加事件，返回真正接收的条数（缺 sessionId/event 的会被丢弃） */
-export function addEvents(events: TrackEvent[]): number {
-  let accepted = 0;
-  for (const ev of events) {
-    if (!ev.sessionId || !ev.event) continue;
-    eventStore.push({
-      ...ev,
-      occurredAt: ev.occurredAt ?? new Date().toISOString(),
-    });
-    accepted++;
+  if (error) {
+    console.error('[events insert]', error.message);
+    throw new Error(error.message);
   }
-  return accepted;
+  return rows.length;
 }
 
-/** 读取全部事件（返回副本，防止调用方改到内部数组） */
-export function readAllEvents(): TrackEvent[] {
-  return [...eventStore];
+export interface StoredEvent {
+  name: string;
+  session_id: string | null;
+  user_id: string | null;
+  props: Record<string, unknown> | null;
+  created_at: string;
+}
+
+/** 读取 events 表（保留最近 5000 条，够 Demo 用） */
+export async function readAllEvents(): Promise<StoredEvent[]> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from('events')
+    .select('name, session_id, user_id, props, created_at')
+    .order('created_at', { ascending: false })
+    .limit(5000);
+
+  if (error) {
+    console.error('[events select]', error.message);
+    return [];
+  }
+  return (data ?? []) as StoredEvent[];
 }

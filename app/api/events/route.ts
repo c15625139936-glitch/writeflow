@@ -1,11 +1,11 @@
 /**
  * POST /api/events
- *
- * 前端埋点上报接口。存储实现见 libs/events/store.ts。
+ * 埋点上报接口。存储实现见 libs/events/store.ts（写 Supabase events 表）。
  */
 
 import { NextResponse, type NextRequest } from 'next/server';
-import { addEvents, type TrackEvent } from '@/libs/events/store';
+import { addEvents } from '@/libs/events/store';
+import type { TrackEvent } from '@/libs/events/types';
 
 export const runtime = 'nodejs';
 
@@ -18,7 +18,11 @@ export async function POST(request: NextRequest) {
   }
 
   const events = Array.isArray(body) ? body : [body];
-  const accepted = addEvents(events);
 
-  return NextResponse.json({ ok: true, accepted });
+  try {
+    const accepted = await addEvents(events);
+    return NextResponse.json({ ok: true, accepted });
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+  }
 }

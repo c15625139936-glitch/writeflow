@@ -2,11 +2,14 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { PLANS, type PlanId, type BillingInterval } from '@/libs/payment/types';
+import { track } from '@/libs/events/client';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,29 +18,49 @@ export default function CheckoutMockPage() {
   const sp = useSearchParams();
   const [loading, setLoading] = useState(false);
   const [paid, setPaid] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const plan = (sp.get('plan') as PlanId) ?? 'basic';
   const interval = (sp.get('interval') as BillingInterval) ?? 'monthly';
-  const sessionId = sp.get('session_id') ?? '';
-  const cfg = PLANS[plan];
-  const amount = interval === 'monthly' ? cfg.priceMonthly : cfg.priceYearly;
+  const order = sp.get('order') ?? '';
 
+  const cfg = PLANS[plan];
+
+  // 漏斗第 3 格
   useEffect(() => {
-    if (!sessionId) {
-      router.replace('/pricing');
-    }
-  }, [sessionId, router]);
+    track('checkout_start', { plan, interval });
+  }, [plan, interval]);
+  const amount = interval === 'monthly' ? cfg.priceMonthly : cfg.priceYearly;
 
   async function handlePay() {
     setLoading(true);
+    setError(null);
     try {
-      await fetch('/api/payment/webhook', {
+      const res = await fetch('/api/payment/webhook', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId, action: 'mark_paid', user_id: 'demo_user' }),
+        body: JSON.stringify({ order, plan, interval, action: 'mark_paid' }),
       });
+
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok) {
+        setError(
+          data?.error === 'unauthorized'
+            ? '登录状态已失效，请重新登录后再支付'
+            : data?.error ?? '支付处理失败'
+        );
+        return;
+      }
+
+      track('purchase', { plan, order });
       setPaid(true);
-      setTimeout(() => router.push('/dashboard'), 1200);
+      setTimeout(() => {
+        router.push('/dashboard');
+        router.refresh();
+      }, 1200);
+    } catch (e) {
+      setError((e as Error).message);
     } finally {
       setLoading(false);
     }
@@ -45,7 +68,6 @@ export default function CheckoutMockPage() {
 
   return (
     <div className="container py-16">
-      {/* Demo 横幅 */}
       <div className="mb-8 rounded-lg border border-primary/30 bg-primary/5 p-4 text-center text-sm">
         ⚠️ Demo 仿真结账页 · 不会真的扣款 · 点击「确认支付」演示完整闭环
       </div>
@@ -70,13 +92,41 @@ export default function CheckoutMockPage() {
             </div>
 
             <div className="space-y-2 text-sm">
-              <p>订单号：<code className="rounded bg-muted px-2 py-0.5">{sessionId}</code></p>
+              <p>
+                订单号：<code className="rounded bg-muted px-2 py-0.5">{order || '—'}</code>
+              </p>
               <Badge variant="outline">人民币 CNY</Badge>
             </div>
 
+            {!paid && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="card">卡号</Label>
+                  <Input id="card" defaultValue="4242 4242 4242 4242" />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="exp">有效期</Label>
+                    <Input id="exp" defaultValue="12 / 27" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cvc">CVC</Label>
+                    <Input id="cvc" defaultValue="123" />
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">以上为演示数据，不做任何校验也不会真实扣款。</p>
+              </div>
+            )}
+
+            {error && (
+              <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                {error}
+              </p>
+            )}
+
             {paid ? (
               <div className="rounded-lg bg-green-50 p-4 text-center text-sm text-green-700 dark:bg-green-950/30 dark:text-green-300">
-                ✓ 支付成功！即将跳转工作台…
+                ✓ 支付成功！当前计划已升级为 {cfg.name}，即将跳转写作台…
               </div>
             ) : (
               <div className="space-y-2">
