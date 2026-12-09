@@ -7,6 +7,11 @@ import { NextResponse, type NextRequest } from 'next/server'
  * 这样 setAll 里重建的 response 才能被 return 出去。
  */
 export async function updateSession(request: NextRequest) {
+    // /logout 必须跳过 session 刷新，否则 middleware 会重新下发有效 token，
+  // 覆盖 route handler 的 Max-Age=0 删除，导致登出后在 JWT 有效期内仍能进 /dashboard
+  if (request.nextUrl.pathname === '/logout') {
+    return NextResponse.next({ request })
+  }
   let supabaseResponse = NextResponse.next({ request })
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
